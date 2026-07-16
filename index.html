@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<title>Manga Reader</title>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Manga">
+<meta name="theme-color" content="#0f0f0f">
+<style>
+:root {
+  --bg:       #0f0f0f;
+  --surface:  #1a1a1a;
+  --surface2: #222;
+  --border:   #2e2e2e;
+  --text:     #e8e8e8;
+  --muted:    #666;
+  --accent:   #4a8fd4;
+  --accent2:  #1e4a7a;
+  --success:  #3a9;
+  --radius:   10px;
+  --header-h: 56px;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; overscroll-behavior: none; }
+button { font-family: inherit; font-size: 14px; cursor: pointer; border: none; border-radius: var(--radius); transition: background 0.15s, opacity 0.15s; -webkit-tap-highlight-color: transparent; }
+button:active { opacity: 0.75; }
+input[type=file] { display: none; }
+.screen { display: none; height: 100%; flex-direction: column; }
+.screen.active { display: flex; }
+
+/* ── SETUP ───────────────────────────────────────────────────────── */
+#setup { align-items: center; justify-content: center; padding: 32px 20px; gap: 28px; text-align: center; overflow-y: auto; }
+#setup h1 { font-size: 28px; font-weight: 700; color: #fff; letter-spacing: -0.5px; }
+#setup .subtitle { color: var(--muted); font-size: 14px; max-width: 360px; line-height: 1.7; }
+.folder-cards { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; width: 100%; max-width: 520px; }
+.folder-card { flex: 1; min-width: 150px; max-width: 220px; background: var(--surface); border: 2px dashed var(--border); border-radius: 14px; padding: 28px 16px 22px; cursor: pointer; transition: border-color 0.2s; display: flex; flex-direction: column; align-items: center; gap: 10px; -webkit-tap-highlight-color: transparent; }
+.folder-card:hover { border-color: var(--accent); }
+.folder-card.loaded { border-style: solid; border-color: var(--success); background: #0c1f18; }
+.folder-card .icon { font-size: 38px; }
+.folder-card .lang { font-size: 15px; font-weight: 600; color: #fff; }
+.folder-card .status { font-size: 12px; color: var(--muted); }
+.folder-card.loaded .status { color: var(--success); }
+.btn-primary { background: var(--accent); color: #fff; padding: 14px 32px; font-size: 15px; font-weight: 600; border-radius: var(--radius); width: 100%; max-width: 320px; opacity: 0.35; pointer-events: none; }
+.btn-primary.ready { opacity: 1; pointer-events: auto; }
+.hint { font-size: 12px; color: #444; max-width: 360px; line-height: 1.8; }
+.hint strong { color: #606060; font-weight: 500; }
+
+/* ── SHARED HEADER / TOP-BAR ─────────────────────────────────────── */
+.top-bar {
+  height: var(--header-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; padding: 0 14px; gap: 10px;
+  flex-shrink: 0;
+  /* hide-on-scroll transition */
+  position: relative; z-index: 10;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+.top-bar.hidden { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+.top-bar h2 { font-size: 16px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn-back { background: var(--surface2); color: var(--text); padding: 8px 12px; font-size: 13px; border-radius: 8px; flex-shrink: 0; }
+.lang-pills { display: flex; background: var(--bg); border: 1px solid var(--border); border-radius: 20px; overflow: hidden; flex-shrink: 0; }
+.lang-pill { background: none; border: none; color: var(--muted); padding: 6px 14px; font-size: 13px; border-radius: 20px; font-weight: 500; }
+.lang-pill.active { background: var(--accent2); color: #fff; }
+
+/* ── MANGA LIST (new top-level screen) ──────────────────────────── */
+#manga-list-screen { overflow: hidden; }
+#manga-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px; }
+.manga-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 14px; margin-bottom: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px; transition: background 0.12s; -webkit-tap-highlight-color: transparent; }
+.manga-item:active { background: var(--surface2); }
+.manga-icon { font-size: 26px; flex-shrink: 0; }
+.manga-info { flex: 1; min-width: 0; }
+.manga-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.manga-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.manga-dots { display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
+
+/* ── LIBRARY (chapter list) ─────────────────────────────────────── */
+#library { overflow: hidden; }
+#chapter-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px; }
+.chapter-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 14px; margin-bottom: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px; transition: background 0.12s; -webkit-tap-highlight-color: transparent; }
+.chapter-item:active { background: var(--surface2); }
+.chapter-item.in-progress { border-left: 3px solid var(--accent); padding-left: 11px; }
+.chapter-item.unavailable { opacity: 0.35; pointer-events: none; }
+.ch-icon { font-size: 22px; flex-shrink: 0; }
+.ch-info { flex: 1; min-width: 0; }
+.ch-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.ch-dots { display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+.dot.on { background: var(--success); }
+.empty-state { text-align: center; padding: 60px 20px; color: var(--muted); font-size: 14px; line-height: 1.8; }
+
+/* ── READER ──────────────────────────────────────────────────────── */
+#reader-screen { overflow: hidden; }
+
+/* reader-header uses .top-bar class now for hide-on-scroll */
+#reader-header {
+  height: var(--header-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; padding: 0 12px; gap: 10px;
+  flex-shrink: 0;
+  position: relative; z-index: 10;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+#reader-header.hidden { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+
+#reader-title { font-size: 14px; color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+#page-counter { font-size: 12px; color: var(--muted); flex-shrink: 0; }
+#reader-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #000; }
+#pages { display: flex; flex-direction: column; align-items: center; }
+.loading-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 80px 20px; gap: 14px; color: var(--muted); font-size: 13px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { width: 34px; height: 34px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+.pbar-wrap { width: 180px; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+.pbar-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.15s; }
+#chapter-nav { display: flex; gap: 8px; padding: 20px 14px 48px; }
+.btn-nav { background: var(--surface); border: 1px solid var(--border); color: var(--text); padding: 12px 16px; border-radius: var(--radius); font-size: 13px; flex: 1; }
+.btn-nav:disabled { opacity: 0.25; pointer-events: none; }
+.btn-nav-sm { background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 8px; font-size: 15px; font-weight: 600; flex-shrink: 0; line-height: 1; }
+.btn-nav-sm:disabled { opacity: 0.25; pointer-events: none; }
+#chapter-select { flex: 1; background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 6px 8px; font-size: 13px; font-family: inherit; min-width: 0; }
+.zoom-group { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.btn-zoom { background: var(--surface2); border: 1px solid var(--border); color: var(--text); width: 30px; height: 30px; border-radius: 7px; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+#zoom-label { font-size: 11px; color: var(--muted); min-width: 34px; text-align: center; }
+.page-img { display: block; height: auto; margin: 0 auto; }
+</style>
+</head>
+<body>
+
+<!-- SETUP -->
+<div id="setup" class="screen active">
+  <h1>📚 Manga Reader</h1>
+  <p class="subtitle">Load your English folder. Inside it, each sub-folder is a manga containing CBZ chapters. French is matched automatically by folder and file name.</p>
+
+  <div class="folder-cards">
+    <div class="folder-card" id="card-en" onclick="document.getElementById('pick-en').click()">
+      <div class="icon">🇬🇧</div>
+      <div class="lang">English</div>
+      <div class="status" id="status-en">Tap to choose folder</div>
+    </div>
+    <div class="folder-card" id="card-fr" onclick="document.getElementById('pick-fr').click()">
+      <div class="icon">🇫🇷</div>
+      <div class="lang">French</div>
+      <div class="status" id="status-fr">Tap to choose folder</div>
+    </div>
+  </div>
+
+  <input type="file" id="pick-en" accept=".cbz,.zip" multiple webkitdirectory>
+  <input type="file" id="pick-fr" accept=".cbz,.zip" multiple webkitdirectory>
+
+  <button class="btn-primary" id="btn-go">Open library →</button>
+
+  <p class="hint">
+    Your folder structure should look like:<br>
+    <strong>English / One Piece / Chapter 01.cbz</strong><br>
+    <strong>English / Naruto / Chapter 01.cbz</strong><br>
+    French is optional — matched by manga name and chapter filename.
+  </p>
+</div>
+
+<!-- MANGA LIST -->
+<div id="manga-list-screen" class="screen">
+  <div class="top-bar" id="manga-list-bar">
+    <button class="btn-back" onclick="showSetup()">← Back</button>
+    <h2 id="manga-list-title">Library</h2>
+  </div>
+  <div id="manga-list"></div>
+</div>
+
+<!-- LIBRARY (chapters for one manga) -->
+<div id="library" class="screen">
+  <div class="top-bar" id="library-bar">
+    <button class="btn-back" onclick="showMangaList()">← Library</button>
+    <h2 id="library-title">Chapters</h2>
+    <div class="lang-pills" id="lib-pills" style="display:none">
+      <button class="lang-pill active" id="lib-en" onclick="setLang('en')">EN</button>
+      <button class="lang-pill" id="lib-fr" onclick="setLang('fr')">FR</button>
+    </div>
+  </div>
+  <div id="chapter-list"></div>
+</div>
+
+<!-- READER -->
+<div id="reader-screen" class="screen">
+  <div id="reader-header">
+    <button class="btn-back" onclick="closeReader()">← Chapters</button>
+    <button class="btn-nav-sm" id="hdr-prev" onclick="goChapter(-1)">&lsaquo;</button>
+    <select id="chapter-select" onchange="openChapter(this.value - 0)"></select>
+    <button class="btn-nav-sm" id="hdr-next" onclick="goChapter(1)">&rsaquo;</button>
+    <div class="lang-pills" id="reader-pills" style="display:none">
+      <button class="lang-pill active" id="read-en" onclick="switchLang('en')">EN</button>
+      <button class="lang-pill" id="read-fr" onclick="switchLang('fr')">FR</button>
+    </div>
+    <div class="zoom-group">
+      <button class="btn-zoom" onclick="adjustZoom(-10)">−</button>
+      <span id="zoom-label">100%</span>
+      <button class="btn-zoom" onclick="adjustZoom(10)">+</button>
+    </div>
+    <span id="page-counter"></span>
+  </div>
+  <div id="reader-body">
+    <div id="pages"></div>
+    <div id="chapter-nav">
+      <button class="btn-nav" id="btn-prev" onclick="goChapter(-1)">← Prev</button>
+      <button class="btn-nav" id="btn-next" onclick="goChapter(1)">Next →</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────────
+// S.library: Map of mangaName → [{name, en:File|null, fr:File|null}]
+const S = {
+  library: new Map(),   // mangaName → chapters[]
+  currentManga: null,   // string: current manga name
+  chapters: [],         // chapters[] for currentManga (shortcut)
+  lang: 'en',
+  idx: -1,
+  blobUrls: [],
+  scroll: {},           // "manga:chapterName:lang" → scrollTop
+};
+const LS = 'mgr-v3';
+
+function persist() {
+  try {
+    localStorage.setItem(LS, JSON.stringify({ lang: S.lang, scroll: S.scroll, currentManga: S.currentManga }));
+  } catch(e) {}
+}
+function restore() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LS) || '{}');
+    if (d.lang) S.lang = d.lang;
+    if (d.scroll) S.scroll = d.scroll;
+    if (d.currentManga) S.currentManga = d.currentManga;
+  } catch(e) {}
+}
+restore();
+
+// ── Hide-on-scroll / tap header ───────────────────────────────────
+let headerVisible = true;
+let lastScrollY = 0;
+let tapHideTimer = null;
+
+function setHeaderVisible(visible) {
+  headerVisible = visible;
+  const hdr = document.getElementById('reader-header');
+  if (visible) {
+    hdr.classList.remove('hidden');
+  } else {
+    hdr.classList.add('hidden');
+  }
+}
+
+// Also applies to library & manga-list bars
+function setBarVisible(barId, visible) {
+  const bar = document.getElementById(barId);
+  if (!bar) return;
+  if (visible) bar.classList.remove('hidden');
+  else bar.classList.add('hidden');
+}
+
+// Reader scroll: hide when scrolling down, show when scrolling up
+document.getElementById('reader-body').addEventListener('scroll', (e) => {
+  const y = e.target.scrollTop;
+  const delta = y - lastScrollY;
+  lastScrollY = y;
+
+  if (delta > 8 && headerVisible) {
+    setHeaderVisible(false);
+  } else if (delta < -8 && !headerVisible) {
+    setHeaderVisible(true);
+  }
+
+  // Save scroll position
+  if (S.idx >= 0) {
+    S.scroll[scrollKey()] = y;
+    clearTimeout(tapHideTimer);
+    tapHideTimer = setTimeout(persist, 1000);
+  }
+}, { passive: true });
+
+// Tap anywhere on reader body: toggle header
+document.getElementById('reader-body').addEventListener('click', (e) => {
+  // Don't toggle if tapping a button or link
+  if (e.target.closest('button, a, select')) return;
+  setHeaderVisible(!headerVisible);
+});
+
+// ── Chapter select dropdown ───────────────────────────────────────
+function populateSelect() {
+  const sel = document.getElementById('chapter-select');
+  sel.innerHTML = S.chapters.map((ch, i) => {
+    const available = !!(S.lang === 'en' ? ch.en : ch.fr);
+    return `<option value="${i}" ${available ? '' : 'disabled'}>${esc(ch.name)}</option>`;
+  }).join('');
+  if (S.idx >= 0) sel.value = S.idx;
+}
+
+// ── Keyboard shortcuts ────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  const screen = document.querySelector('.screen.active')?.id;
+  if (screen !== 'reader-screen') return;
+  if (e.key === '>' || e.key === '.') goChapter(1);
+  if (e.key === '<' || e.key === ',') goChapter(-1);
+  if (e.key === '+' || e.key === '=') adjustZoom(10);
+  if (e.key === '-' || e.key === '_') adjustZoom(-10);
+  if (e.key === '0') { zoom = 100; applyZoom(); }
+});
+
+// ── Screens ──────────────────────────────────────────────────────
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function showSetup() {
+  show('setup');
+}
+
+function showMangaList() {
+  renderMangaList();
+  show('manga-list-screen');
+  // Always show bar when entering list screens
+  setBarVisible('manga-list-bar', true);
+}
+
+function showLibraryByIndex(i) {
+  const name = (window.__mangaListNames || [])[i];
+  if (name !== undefined) showLibrary(name);
+}
+
+function showLibrary(mangaName) {
+  if (mangaName) S.currentManga = mangaName;
+  S.chapters = S.library.get(S.currentManga) || [];
+  document.getElementById('library-title').textContent = S.currentManga || 'Chapters';
+  renderLibrary();
+  show('library');
+  setBarVisible('library-bar', true);
+  persist();
+}
+
+// ── File ingestion ────────────────────────────────────────────────
+function norm(filename) {
+  return filename.replace(/\.(cbz|zip)$/i, '').trim();
+}
+
+// Extract manga name from file path: expects "RootFolder/MangaName/chapter.cbz"
+// webkitRelativePath looks like "ParentFolder/MangaName/Chapter 01.cbz"
+function getMangaAndChapter(file) {
+  const parts = file.webkitRelativePath.split('/');
+  // parts[0] = root folder picked by user
+  // parts[1] = manga subfolder (or the cbz itself if flat)
+  // parts[2] = cbz filename (or undefined if flat)
+  if (parts.length >= 3) {
+    // proper nested structure
+    return { manga: parts[1], chapter: norm(parts[parts.length - 1]) };
+  } else if (parts.length === 2) {
+    // flat: no manga subfolder, treat filename as chapter, manga = root folder name
+    return { manga: parts[0], chapter: norm(parts[1]) };
+  }
+  return { manga: 'Unknown', chapter: norm(file.name) };
+}
+
+function ingestFiles(files, lang) {
+  const cbzs = [...files].filter(f => /\.(cbz|zip)$/i.test(f.name));
+  let mangaCount = new Set();
+
+  for (const file of cbzs) {
+    const { manga, chapter } = getMangaAndChapter(file);
+    mangaCount.add(manga);
+
+    if (!S.library.has(manga)) S.library.set(manga, []);
+    const chapters = S.library.get(manga);
+
+    let ch = chapters.find(c => c.name === chapter);
+    if (!ch) { ch = { name: chapter, en: null, fr: null }; chapters.push(ch); }
+    ch[lang] = file;
+  }
+
+  // Sort chapters within each manga
+  for (const [, chapters] of S.library) {
+    chapters.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  }
+
+  return { cbzCount: cbzs.length, mangaCount: mangaCount.size };
+}
+
+document.getElementById('pick-en').addEventListener('change', e => {
+  const { cbzCount, mangaCount } = ingestFiles(e.target.files, 'en');
+  document.getElementById('status-en').textContent =
+    mangaCount + ' manga' + (mangaCount !== 1 ? 's' : '') + ', ' + cbzCount + ' chapters';
+  document.getElementById('card-en').classList.add('loaded');
+  checkReady();
+});
+
+document.getElementById('pick-fr').addEventListener('change', e => {
+  const { cbzCount, mangaCount } = ingestFiles(e.target.files, 'fr');
+  document.getElementById('status-fr').textContent =
+    mangaCount + ' manga' + (mangaCount !== 1 ? 's' : '') + ', ' + cbzCount + ' chapters';
+  document.getElementById('card-fr').classList.add('loaded');
+  checkReady();
+});
+
+function checkReady() {
+  document.getElementById('btn-go').classList.toggle('ready', S.library.size > 0);
+}
+
+document.getElementById('btn-go').addEventListener('click', () => {
+  if (S.library.size > 0) showMangaList();
+});
+
+// ── Language ──────────────────────────────────────────────────────
+function setLang(lang) {
+  S.lang = lang;
+  document.getElementById('lib-en').classList.toggle('active', lang === 'en');
+  document.getElementById('lib-fr').classList.toggle('active', lang === 'fr');
+  renderLibrary();
+  persist();
+}
+
+function switchLang(lang) {
+  if (lang === S.lang) return;
+  saveScroll();
+
+  const rb = document.getElementById('reader-body');
+  const scrollPct = rb.scrollHeight > rb.clientHeight
+    ? rb.scrollTop / (rb.scrollHeight - rb.clientHeight)
+    : 0;
+
+  S.lang = lang;
+  document.getElementById('read-en').classList.toggle('active', lang === 'en');
+  document.getElementById('read-fr').classList.toggle('active', lang === 'fr');
+  populateSelect();
+  openChapter(S.idx, scrollPct);
+  persist();
+}
+
+// ── Manga list screen ─────────────────────────────────────────────
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function renderMangaList() {
+  const list = document.getElementById('manga-list');
+  const mangas = [...S.library.entries()].sort((a, b) =>
+    a[0].localeCompare(b[0], undefined, { sensitivity: 'base' })
+  );
+
+  if (!mangas.length) {
+    list.innerHTML = '<div class="empty-state">No manga loaded.</div>';
+    return;
+  }
+
+  // Store sorted names so onclick index maps back to the right manga
+  window.__mangaListNames = mangas.map(([name]) => name);
+
+  list.innerHTML = mangas.map(([name, chapters], i) => {
+    const enCount = chapters.filter(c => c.en).length;
+    const frCount = chapters.filter(c => c.fr).length;
+    const hasBoth = enCount > 0 && frCount > 0;
+    const total = chapters.length;
+    let meta = total + ' chapter' + (total !== 1 ? 's' : '');
+    if (hasBoth) meta += ' · EN + FR';
+    else if (frCount > 0) meta += ' · FR only';
+
+    return `<div class="manga-item" onclick="showLibraryByIndex(${i})">
+      <div class="manga-icon">📚</div>
+      <div class="manga-info">
+        <div class="manga-name">${esc(name)}</div>
+        <div class="manga-meta">${meta}</div>
+      </div>
+      <div class="manga-dots">
+        <div class="dot ${enCount > 0 ? 'on' : ''}" title="English"></div>
+        <div class="dot ${frCount > 0 ? 'on' : ''}" title="French"></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Library (chapter list) ────────────────────────────────────────
+function renderLibrary() {
+  populateSelect();
+  const chapters = S.chapters;
+  const hasBoth = chapters.some(c => c.en) && chapters.some(c => c.fr);
+  document.getElementById('lib-pills').style.display = hasBoth ? 'flex' : 'none';
+  document.getElementById('lib-en').classList.toggle('active', S.lang === 'en');
+  document.getElementById('lib-fr').classList.toggle('active', S.lang === 'fr');
+
+  const list = document.getElementById('chapter-list');
+  if (!chapters.length) {
+    list.innerHTML = '<div class="empty-state">No chapters found.</div>';
+    return;
+  }
+
+  list.innerHTML = chapters.map((ch, i) => {
+    const file = S.lang === 'en' ? ch.en : ch.fr;
+    const key = scrollKey(i);
+    const inProgress = (S.scroll[key] || 0) > 50;
+    const unavail = !file ? 'unavailable' : '';
+    const prog = inProgress ? 'in-progress' : '';
+    return `<div class="chapter-item ${prog} ${unavail}" onclick="openChapter(${i})">
+      <div class="ch-icon">📖</div>
+      <div class="ch-info">
+        <div class="ch-name">${esc(ch.name)}</div>
+        <div class="ch-meta">${inProgress ? 'In progress' : (file ? 'Not started' : 'Not available in ' + S.lang.toUpperCase())}</div>
+      </div>
+      <div class="ch-dots">
+        <div class="dot ${ch.en ? 'on' : ''}" title="English"></div>
+        <div class="dot ${ch.fr ? 'on' : ''}" title="French"></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── ZIP / CBZ parser ──────────────────────────────────────────────
+async function decompress(data) {
+  const ds = new DecompressionStream('deflate-raw');
+  const w = ds.writable.getWriter();
+  const r = ds.readable.getReader();
+  w.write(data); w.close();
+  const chunks = [];
+  for (;;) { const {done, value} = await r.read(); if (done) break; chunks.push(value); }
+  const total = chunks.reduce((s, c) => s + c.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+
+async function parseCbz(file, onProg) {
+  const buf = await file.arrayBuffer();
+  const dv = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+  const u16 = o => dv.getUint16(o, true);
+  const u32 = o => dv.getUint32(o, true);
+  const dec = new TextDecoder('utf-8', { fatal: false });
+  const imgRe = /\.(jpe?g|png|webp|gif|avif)$/i;
+
+  const entries = [];
+  let pos = 0;
+  while (pos + 30 < bytes.length) {
+    if (u32(pos) !== 0x04034b50) break;
+    const comp       = u16(pos + 8);
+    const compSize   = u32(pos + 18);
+    const uncompSize = u32(pos + 22);
+    const nameLen    = u16(pos + 26);
+    const extraLen   = u16(pos + 28);
+    const name       = dec.decode(bytes.subarray(pos + 30, pos + 30 + nameLen));
+    const dataStart  = pos + 30 + nameLen + extraLen;
+    const dataSize   = compSize || uncompSize;
+
+    if (!name.endsWith('/') && imgRe.test(name)) {
+      entries.push({ name, dStart: dataStart, dSize: dataSize, comp });
+    }
+
+    pos = dataStart + dataSize;
+
+    if (u16(pos - dataSize - 30 - nameLen - extraLen + 6) & 0x8) {
+      if (pos + 4 <= bytes.length && u32(pos) === 0x08074b50) {
+        pos += 16;
+      } else if (pos + 12 <= bytes.length) {
+        pos += 12;
+      }
+    }
+  }
+
+  entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+  const urls = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    onProg && onProg(i + 1, entries.length);
+    let data = bytes.slice(e.dStart, e.dStart + e.dSize);
+    if (e.comp === 8) data = await decompress(data);
+    const mime = /\.png$/i.test(e.name) ? 'image/png'
+               : /\.gif$/i.test(e.name) ? 'image/gif'
+               : /\.webp$/i.test(e.name) ? 'image/webp'
+               : 'image/jpeg';
+    urls.push(URL.createObjectURL(new Blob([data], { type: mime })));
+    if (i % 4 === 3) await new Promise(r => setTimeout(r, 0));
+  }
+  return urls;
+}
+
+// ── Reader ────────────────────────────────────────────────────────
+function scrollKey(idx) {
+  const i = idx !== undefined ? idx : S.idx;
+  const ch = S.chapters[i];
+  return (S.currentManga || '') + ':' + (ch?.name || '') + ':' + S.lang;
+}
+
+function saveScroll() {
+  if (S.idx < 0) return;
+  S.scroll[scrollKey()] = document.getElementById('reader-body').scrollTop;
+  persist();
+}
+
+async function openChapter(idx, scrollPct = null) {
+  const ch = S.chapters[idx];
+  if (!ch) return;
+  const file = S.lang === 'en' ? ch.en : ch.fr;
+  if (!file) return;
+
+  S.idx = idx;
+  show('reader-screen');
+  setHeaderVisible(true);  // always show header when opening a chapter
+  lastScrollY = 0;
+
+  document.getElementById('chapter-select').value = idx;
+  document.getElementById('page-counter').textContent = '';
+
+  // Lang pills
+  const hasBoth = !!(ch.en && ch.fr);
+  document.getElementById('reader-pills').style.display = hasBoth ? 'flex' : 'none';
+  document.getElementById('read-en').classList.toggle('active', S.lang === 'en');
+  document.getElementById('read-fr').classList.toggle('active', S.lang === 'fr');
+
+  // Nav buttons
+  const atStart = idx === 0;
+  const atEnd = idx === S.chapters.length - 1;
+  document.getElementById('btn-prev').disabled = atStart;
+  document.getElementById('btn-next').disabled = atEnd;
+  document.getElementById('hdr-prev').disabled = atStart;
+  document.getElementById('hdr-next').disabled = atEnd;
+
+  // Loading UI
+  const pages = document.getElementById('pages');
+  pages.innerHTML = `<div class="loading-wrap">
+    <div class="spinner"></div>
+    <div class="pbar-wrap"><div class="pbar-fill" id="pbf" style="width:0%"></div></div>
+    <div id="pbl">Opening ${esc(ch.name)}…</div>
+  </div>`;
+
+  S.blobUrls.forEach(u => URL.revokeObjectURL(u));
+  S.blobUrls = [];
+
+  try {
+    const urls = await parseCbz(file, (p, t) => {
+      const pf = document.getElementById('pbf');
+      const pl = document.getElementById('pbl');
+      if (pf) pf.style.width = Math.round(p / t * 100) + '%';
+      if (pl) pl.textContent = `Image ${p} of ${t}…`;
+    });
+    S.blobUrls = urls;
+
+    pages.innerHTML = '';
+    urls.forEach((url, i) => {
+      const img = document.createElement('img');
+      img.className = 'page-img';
+      img.src = url;
+      img.loading = i < 4 ? 'eager' : 'lazy';
+      img.alt = 'Page ' + (i + 1);
+      pages.appendChild(img);
+    });
+
+    document.getElementById('page-counter').textContent = urls.length + ' pages';
+    applyZoom();
+
+    const rb = document.getElementById('reader-body');
+    requestAnimationFrame(() => {
+      if (scrollPct !== null) {
+        setTimeout(() => {
+          rb.scrollTop = scrollPct * (rb.scrollHeight - rb.clientHeight);
+        }, 100);
+      } else {
+        rb.scrollTop = S.scroll[scrollKey()] || 0;
+        lastScrollY = rb.scrollTop;
+      }
+    });
+
+  } catch(err) {
+    pages.innerHTML = `<div class="loading-wrap" style="color:#e87;">
+      Failed to load: ${esc(err.message)}
+    </div>`;
+  }
+
+  persist();
+}
+
+function goChapter(dir) {
+  saveScroll();
+  const next = S.idx + dir;
+  if (next >= 0 && next < S.chapters.length) openChapter(next);
+}
+
+function closeReader() {
+  saveScroll();
+  showLibrary();
+}
+
+// ── Zoom ─────────────────────────────────────────────────────────
+let zoom = 100;
+
+function applyZoom() {
+  const w = zoom <= 100
+    ? zoom + '%'
+    : (zoom / 100 * 900) + 'px';
+  document.querySelectorAll('.page-img').forEach(img => {
+    img.style.width = w;
+    img.style.maxWidth = zoom <= 100 ? '900px' : 'none';
+  });
+  document.getElementById('zoom-label').textContent = zoom + '%';
+}
+
+function adjustZoom(delta) {
+  zoom = Math.min(200, Math.max(30, zoom + delta));
+  applyZoom();
+}
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
